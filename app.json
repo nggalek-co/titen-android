@@ -1,0 +1,1 @@
+{"expo":{"name":"Titen","slug":"titen","icon":"./icon.png","android":{"package":"co.nggalek.titen"},"plugins":["expo-speech-recognition","expo-audio"]}}
