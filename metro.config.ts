@@ -1,12 +1,14 @@
-module.exports = require("nativewind/metro").withNativeWind(
-  require("expo/metro-config").getDefaultConfig(__dirname),
-  { input: "./global.css" },
-);
+const { withNativeWind } = require("nativewind/metro");
+const { getDefaultConfig } = require("expo/metro-config");
 
-// Web development uses the same origin as Metro. Forward only Titen device routes.
-const enhance = module.exports.server?.enhanceMiddleware;
-module.exports.server = {
-  ...module.exports.server,
+const config = withNativeWind(getDefaultConfig(__dirname), {
+  input: "./global.css",
+});
+
+// Forward Titen API requests during local web development.
+const enhance = config.server?.enhanceMiddleware;
+config.server = {
+  ...config.server,
   enhanceMiddleware(handler, server) {
     const next = enhance ? enhance(handler, server) : handler;
     return (req, res, done) => {
@@ -14,16 +16,20 @@ module.exports.server = {
         !/^\/api\/(audio\/object|device\/(codes|token|logout)|heartbeat|meetings|audio-chunks(\/[\w-]+\/uploaded)?|transcription-sessions(\/[\w-]+\/end)?)(\?|$)/.test(
           req.url,
         )
-      )
+      ) {
         return next(req, res, done);
+      }
+
       const headers = {};
-      for (const k of [
+      for (const key of [
         "content-type",
         "authorization",
         "content-length",
         "x-titen-soniox-realtime-model",
-      ])
-        if (req.headers[k]) headers[k] = req.headers[k];
+      ]) {
+        if (req.headers[key]) headers[key] = req.headers[key];
+      }
+
       const upstream = require("node:https").request(
         {
           hostname: "titen.nggalek.co",
@@ -31,12 +37,12 @@ module.exports.server = {
           path: req.url,
           headers,
         },
-        (r) => {
-          res.writeHead(r.statusCode, {
+        (response) => {
+          res.writeHead(response.statusCode, {
             "cache-control": "no-store",
             "content-type": "application/json",
           });
-          r.pipe(res);
+          response.pipe(res);
         },
       );
       upstream.on("error", () => {
@@ -47,3 +53,5 @@ module.exports.server = {
     };
   },
 };
+
+module.exports = config;

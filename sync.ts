@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import * as Crypto from "expo-crypto";
 import { api } from "./account";
 import { readPart } from "./capture";
-import { wav } from "./pcm.mjs";
+import { wav } from "./pcm.ts";
 
 export const fingerprint = (token) =>
   Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, token);

@@ -1,67 +1,67 @@
 # Titen Mobile
 
-Studio rapat lokal untuk Android ARM64 dan web seluler. Satu aplikasi Expo SDK 58 memakai NativeWind dan [React Native Reusables](https://reactnativereusables.com/). Button dan Text diambil dari [registry NativeWind](https://github.com/founded-labs/react-native-reusables/tree/7df9e76c65c6f866a0865aa2697635c162d3484f/packages/registry/src/nativewind/components/ui) dengan penyesuaian impor lokal. Lisensi tersedia di ui/LICENSE.
+A local meeting studio for Android ARM64 and mobile web. The Expo SDK 58 app uses TypeScript, NativeWind, and [React Native Reusables](https://reactnativereusables.com/). Button and Text are adapted from [registry NativeWind](https://github.com/founded-labs/react-native-reusables/tree/7df9e76c65c6f866a0865aa2697635c162d3484f/packages/registry/src/nativewind/components/ui) with local import adjustments. The license is in ui/LICENSE.
 
 ## Expo Go
 
-Gunakan Expo Go SDK 58 dan jalankan `pnpm go`. Ponsel dan komputer harus dapat saling terhubung melalui jaringan lokal. Gunakan `pnpm dev` untuk membuka web sekaligus menyediakan QR Expo Go. Aplikasi menggunakan expo-audio untuk menangkap PCM dan expo-secure-store untuk token perangkat Android. Build native SDK 54 perlu dibuat ulang untuk SDK 58.
+Use Expo Go SDK 58 and run `pnpm go`. Your phone and computer must be reachable on the same local network. Run `pnpm dev` to open the web app and provide an Expo Go QR code. The app uses expo-audio to capture PCM and expo-secure-store for the Android device token. Rebuild native SDK 54 projects for SDK 58.
 
 ## Web
 
-Gunakan Node 24 dan pnpm 12.29.0. Jalankan dari direktori ini.
+Use Node 24 and pnpm 12.29.0. Run these commands from the project directory.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Gunakan localhost atau HTTPS untuk akses mikrofon. Untuk membuat web statis dan menguji hasilnya dengan Chrome lokal serta Python 3, jalankan berikut.
+Use localhost or HTTPS for microphone access. Build the static site and run the Chrome and Python 3 tests with:
 
 ```sh
 pnpm build
 pnpm test
 ```
 
-Hasil web ada di dist. Metro meneruskan API Titen saat pengembangan. Untuk hosting statis, arahkan rute /api yang tercantum di metro.config.js ke https://titen.nggalek.co melalui reverse proxy HTTPS pada origin yang sama. Pertahankan header otorisasi dan jangan simpan token atau URL bertanda tangan di log.
+The web build is written to dist. Metro forwards Titen API requests during development. For static hosting, route the /api paths listed in metro.config.js to https://titen.nggalek.co through an HTTPS reverse proxy on the same origin. Preserve authorization headers and avoid logging tokens or signed URLs.
 
-Tes Node menggunakan jam sintetis. Playwright memakai mikrofon sintetis serta respons Titen dan Soniox tiruan. Tes tidak menggunakan saldo atau mengukur akurasi pengenalan suara.
+Node tests use a synthetic clock. Playwright tests use a synthetic microphone and mocked Titen and Soniox responses. They do not use account credits or measure transcription accuracy.
 
-## Pasang APK di ponsel Android ARM64
+## Install the APK on an ARM64 Android phone
 
-1. Masuk ke GitHub dan buka [Android APK](https://github.com/nggalek-co/titen-android/actions/workflows/android-apk.yml).
-2. Pilih build main yang berhasil. Unduh Titen-…-arm64 di bagian Artifacts lalu ekstrak ZIP.
-3. Buka berkas APK di ponsel dan pilih Instal. Jika diminta, izinkan pemasangan dari aplikasi pembuka APK. Izin tersebut bisa dimatikan kembali setelah instalasi.
-4. Buka Titen, pilih Masuk lewat browser, cocokkan kode perangkat dan setujui. Kembali ke Titen untuk membuka studio.
+1. Sign in to GitHub and open [Android APK](https://github.com/nggalek-co/titen-android/actions/workflows/android-apk.yml).
+2. Choose a successful build from main. Download Titen-…-arm64 from Artifacts and extract the ZIP.
+3. Open the APK on your phone and tap Install. If prompted, allow installs from the app opening the APK. You can turn that permission off after installation.
+4. Open Titen, tap Sign in with browser, match the device code, and approve it. Return to Titen to open the studio.
 
-APK dapat berjalan tanpa Expo Go atau Metro. Untuk pembaruan, gunakan APK dari build yang lebih baru dengan kunci yang sama. Jika Android menolak pembaruan karena tanda tangan berbeda dari build debug lama, simpan rekaman dan transkrip penting sebelum mencopot aplikasi lama. Mencopot aplikasi menghapus data lokal.
+The APK runs without Expo Go or Metro. Install newer builds signed with the same key to update. Android may reject an update signed differently from an older debug build. Save important recordings and transcripts before uninstalling the old app, since uninstalling deletes local data.
 
-Workflow berjalan saat kode masuk ke main atau saat memilih Run workflow pada main. Artefak disimpan selama 30 hari. Nomor build menentukan versionCode. Signing menggunakan GitHub Actions Secrets TITEN_KEYSTORE_BASE64 dan TITEN_KEYSTORE_PASSWORD. Pertahankan kunci yang sama untuk pembaruan.
+The workflow runs when code is pushed to main or when you select Run workflow on main. Artifacts are kept for 30 days. The build number sets versionCode. Signing uses the GitHub Actions secrets TITEN_KEYSTORE_BASE64 and TITEN_KEYSTORE_PASSWORD. Keep the same signing key for updates.
 
 ## Android dan TinyDroid
 
-Gunakan JDK 21, Android SDK 37.0, ANDROID_HOME dan adb. Jalankan `pnpm dev:android` untuk memilih perangkat dan memasang development build dengan expo-dev-client. Setelah terpasang, gunakan `pnpm dev:metro` untuk menjalankan Metro tanpa kompilasi ulang. Ulangi build saat modul native berubah.
+Use JDK 21, Android SDK 37.0, ANDROID_HOME, and adb. Run `pnpm dev:android` to select a device and install a development build with expo-dev-client. After installation, run `pnpm dev:metro` to start Metro without rebuilding. Rebuild when a native module changes.
 
-Jalankan [TinyDroid](https://github.com/zhinea/tinydroid) di Linux x86-64 dengan perintah berikut. Di Mac Apple Silicon gunakan mesin Linux amd64 seperti OrbStack. Jika /dev memakai tmpfs, ikuti petunjuk TinyDroid untuk memasang /dev/full asli dari devtmpfs host agar kunci satu perangkat berfungsi. Periksa ketentuan lisensi TinyDroid untuk penggunaan bisnis.
+Run [TinyDroid](https://github.com/zhinea/tinydroid) on Linux x86-64. On Apple Silicon Macs, use an amd64 Linux machine such as OrbStack. If /dev uses tmpfs, follow TinyDroid instructions to mount the host devtmpfs /dev/full device so its single-device lock works. Check TinyDroid licensing for business use.
 
 ```sh
 ./tinydroid --serve 8080 --adb --no-stats --size 390x844 --dpi 160
 ```
 
-Buka http://localhost:8080 lalu jalankan dari proyek di terminal lain.
+Open http://localhost:8080, then run these commands from the project in another terminal.
 
 ```sh
 adb devices
 ANDROID_SERIAL=emulator-5554 pnpm tinydroid
 ```
 
-Pilih serial TinyDroid sesuai keluaran adb devices. Skrip memeriksa model perangkat sebelum memasang APK lokal. Build release memakai kunci debug bawaan Expo untuk pengujian lokal. Jangan distribusikan sebagai APK produksi.
+Choose the TinyDroid serial shown by adb devices. The script checks the device model before installing the local APK. The release build uses Expo’s default debug key for local testing. Do not distribute it as a production APK.
 
-## Alur dan batasan
+## Workflow and limitations
 
-- Di Pengaturan, tes mikrofon dan putar sampel. Sampel sementara tidak masuk riwayat.
-- Masuk lewat browser, setujui kode perangkat lalu kembali ke Titen. Token web berada di sessionStorage tab ini. Logout mencabut sesi perangkat dan menghapus token setempat.
-- Mulai dan lanjutkan membutuhkan akun, mikrofon dan saldo minimal 10 menit. Token tersimpan memungkinkan rekaman lokal ketika server tidak terjangkau. Respons 401 atau 403 saat memeriksa saldo meminta login ulang.
-- Mode transkripsi mengirim audio ke Soniox dan teks final ke Titen. Preferensi bahasa dari akun berlaku lebih dulu. Mode audio saja menyimpan WAV di perangkat.
-- Sesi baru memakai ID rapat yang sama dan batas waktu dari server. Jika koneksi Soniox v6 terputus, Titen mencoba melanjutkan selama 10 detik. Jika gagal, audio yang belum dikonfirmasi masuk antrean pemulihan. Backend memerlukan koneksi Google Drive untuk unggahan audio. Pemulihan membutuhkan token perangkat asal.
-- Biarkan aplikasi terbuka di depan. Layar terkunci, penghentian proses dan panggilan telepon bisa memutus mikrofon. Setiap menit yang selesai atau dijeda disimpan sebagai WAV mono 16 kHz, sekitar 576 MB untuk lima jam. Bagian yang belum selesai bisa hilang jika aplikasi ditutup paksa. Sediakan ruang penyimpanan yang cukup.
-- Riwayat di perangkat tetap tersedia setelah logout. Menghapus rapat lokal juga menghapus bagian yang belum tersinkron. Rekaman audio sistem belum didukung.
+- In Settings, test the microphone and play the sample. Temporary samples are excluded from history.
+- Sign in through a browser, approve the device code, then return to Titen. Web tokens stay in this tab’s sessionStorage. Signing out revokes the device session and removes the local token.
+- Starting or resuming requires an account, microphone access, and at least 10 minutes of credit. A saved token allows local recording when the server is unreachable. A 401 or 403 while checking credit requires signing in again.
+- Transcription mode sends audio to Soniox and final text to Titen. Account language preferences take priority. Audio-only mode stores WAV files on the device.
+- Renewed sessions keep the same meeting ID and use the server-provided duration. If a Soniox v6 connection drops, Titen tries to resume for 10 seconds. If that fails, unconfirmed audio enters the recovery queue. The backend requires a Google Drive connection for audio uploads. Recovery requires the original device token.
+- Keep the app open in the foreground. Screen locking, process termination, and phone calls can interrupt the microphone. Each completed or paused minute is saved as 16 kHz mono WAV, about 576 MB for five hours. An unfinished chunk can be lost if the app is force-closed. Keep enough free storage.
+- Device history remains available after signing out. Deleting a local meeting also deletes its unsynced chunks. System audio recording is not supported.

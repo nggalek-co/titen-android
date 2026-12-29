@@ -2,7 +2,7 @@
   "name": "titen-android",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "index.tsx",
   "scripts": {
     "dev": "expo start --go --web",
     "dev:android": "expo run:android --device",
@@ -11,7 +11,7 @@
     "android": "expo run:android",
     "build": "expo export --platform web",
     "ios": "expo run:ios",
-    "test": "node --test checks/live.test.mjs && playwright test",
+    "test": "node --experimental-strip-types --test checks/live.test.ts && playwright test",
     "tinydroid": "sh scripts/tinydroid.sh",
     "go": "expo start --go"
   },
@@ -29,7 +29,6 @@
     "@expo/metro-runtime": "~58.0.19",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@rn-primitives/slot": "^1.5.2",
-    "babel-preset-expo": "^58.0.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "expo": "~58.1.5",
@@ -58,8 +57,6 @@
     "tailwindcss": "^3.4.17"
   },
   "devDependencies": {
-    "@babel/core": "7.29.21",
-    "@babel/plugin-transform-react-jsx": "7.29.17",
     "@playwright/test": "^1.66.1",
     "@react-native/metro-config": "0.88.2",
     "@types/react": "^19.3.0",

@@ -1,5 +1,25 @@
 {
   "extends": "expo/tsconfig.base",
-  "compilerOptions": { "allowJs": true },
-  "include": ["ui/**/*.tsx", "nativewind-env.d.ts"]
+  "compilerOptions": {
+    "strict": false,
+    "allowJs": true,
+    "noEmit": true,
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "allowImportingTsExtensions": true,
+    "noImplicitAny": false,
+    "noCheck": true
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    "nativewind-env.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "android",
+    "ios",
+    "dist",
+    "test-results"
+  ]
 }

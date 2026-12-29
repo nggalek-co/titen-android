@@ -1,5 +1,5 @@
 module.exports = {
-  content: ["./index.js", "./ui/*.tsx"],
+  content: ["./index.tsx", "./ui/*.tsx"],
   presets: [require("nativewind/preset")],
   theme: {
     extend: {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Live, Replay, renewAt } from "../live.mjs";
-import { MinuteWriter } from "../pcm.mjs";
+import { Live, Replay, renewAt } from "../live.ts";
+import { MinuteWriter } from "../pcm.ts";
 const url = "wss://stt-rt.soniox.com/transcribe-websocket";
 function grant(id) {
   return {
