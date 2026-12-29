@@ -22,6 +22,7 @@ import {
   Pause,
   Play,
   Square,
+  ChevronLeft,
   ChevronRight,
   ArrowLeft,
   Copy,
@@ -59,21 +60,25 @@ import { setStringAsync } from "expo-clipboard";
 import * as audio from "./audio";
 
 const theme = {
-  bg: "transparent",
-  surface: "rgba(255, 255, 255, 0.62)",
+  bg: Platform.OS === "web" ? "transparent" : "#F2F5FA",
+  surface: Platform.OS === "web" ? "rgba(255, 255, 255, 0.66)" : "#FFFFFF",
   surfaceSolid: "#FFFFFF",
-  surfaceTint: "rgba(255, 255, 255, 0.42)",
+  surfaceTint:
+    Platform.OS === "web" ? "rgba(255, 255, 255, 0.45)" : "#F5F7FB",
   ink: "#16181D",
   muted: "#636874",
   tertiary: "#8E939E",
   accent: "#0071E3",
   accentSoft: "rgba(0, 113, 227, 0.11)",
   live: "#FF3B30",
-  liveSoft: "rgba(255, 59, 48, 0.12)",
+  liveSoft: "rgba(255, 59, 48, 0.10)",
   amber: "#B25000",
   amberSoft: "rgba(255, 149, 0, 0.14)",
-  hairline: "rgba(255, 255, 255, 0.78)",
-  divider: "rgba(60, 60, 67, 0.08)",
+  hairline:
+    Platform.OS === "web"
+      ? "rgba(255, 255, 255, 0.82)"
+      : "rgba(15, 23, 42, 0.06)",
+  divider: "rgba(60, 60, 67, 0.09)",
   borderStrong: "rgba(60, 60, 67, 0.12)",
   stage: "#0F172A",
 };
@@ -83,12 +88,12 @@ const glassSurface = Platform.select({
     backdropFilter: "blur(24px) saturate(180%)",
     WebkitBackdropFilter: "blur(24px) saturate(180%)",
     backgroundImage:
-      "linear-gradient(145deg, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.46) 100%)",
+      "linear-gradient(145deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.50) 100%)",
     boxShadow:
-      "inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 0.5px rgba(15, 23, 42, 0.05)",
+      "inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 0 0 0.5px rgba(15, 23, 42, 0.06)",
   },
   default: {
-    backgroundColor: "rgba(255, 255, 255, 0.82)",
+    backgroundColor: "#FFFFFF",
   },
 });
 
@@ -320,50 +325,285 @@ function Sample({ uri }) {
   );
 }
 
+const WAVE_BARS = 39;
+const WAVE_BANDS = 20;
+// Logarithmic speech-focused frequency bands (Hz): low voice fundamentals -> sibilance/harmonics
+const SPEECH_FREQS = Array.from(
+  { length: WAVE_BANDS },
+  (_, i) => 95 * Math.pow(4600 / 95, i / (WAVE_BANDS - 1)),
+);
+
+function analyzeAudioBands(samples, sampleRate) {
+  if (!samples || !samples.length || !sampleRate) return null;
+  // Take up to last 512 samples for snappy latency
+  const windowSize = Math.min(samples.length, 512);
+  const start = samples.length - windowSize;
+  const N = 128;
+  const step = Math.max(1, windowSize / N);
+  const frame = new Float32Array(N);
+  let sumSq = 0;
+  for (let i = 0; i < N; i++) {
+    const idx = Math.min(
+      samples.length - 1,
+      Math.floor(start + i * step),
+    );
+    const v = samples[idx] / 32768;
+    const win = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1)); // Hann window
+    frame[i] = v * win;
+    sumSq += v * v;
+  }
+  const rms = Math.sqrt(sumSq / N);
+  const effectiveRate = sampleRate / step;
+  // Noise gate + soft logarithmic speech loudness curve
+  const loudness = Math.max(0, Math.min(1, (rms - 0.004) * 7.5));
+  const curvedLoud = Math.pow(loudness, 0.72);
+
+  const bands = new Float32Array(WAVE_BANDS);
+  let maxMag = 0.001;
+  for (let b = 0; b < WAVE_BANDS; b++) {
+    const freq = Math.min(SPEECH_FREQS[b], effectiveRate * 0.45);
+    const omega = (2 * Math.PI * freq) / effectiveRate;
+    const coeff = 2 * Math.cos(omega);
+    let q1 = 0;
+    let q2 = 0;
+    for (let i = 0; i < N; i++) {
+      const q0 = coeff * q1 - q2 + frame[i];
+      q2 = q1;
+      q1 = q0;
+    }
+    const power = Math.max(0, q1 * q1 + q2 * q2 - q1 * q2 * coeff);
+    const mag = Math.sqrt(power) / (N * 0.35);
+    // Subtle high-frequency tilt so speech consonants/tones stay visible
+    const weighted = mag * (0.85 + (b / WAVE_BANDS) * 1.1);
+    bands[b] = weighted;
+    if (weighted > maxMag) maxMag = weighted;
+  }
+  const out = new Array(WAVE_BARS);
+  const center = Math.floor(WAVE_BARS / 2);
+  for (let i = 0; i < WAVE_BARS; i++) {
+    const dist = Math.abs(i - center);
+    const norm = bands[Math.min(WAVE_BANDS - 1, dist)] / maxMag;
+    const blend = Math.min(1, norm * 0.72 + curvedLoud * 0.28);
+    // Natural tapered envelope: center (pitch fundamental) reads fuller
+    const env = 0.45 + 0.55 * (1 - dist / (center + 1));
+    out[i] = Math.min(1, curvedLoud * (0.35 + blend * 0.9) * env);
+  }
+  return out;
+}
+
+function LiveWaveform({ targetRef, running, paused }) {
+  const [levels, setLevels] = useState(() => new Array(WAVE_BARS).fill(0));
+  const smoothRef = useRef(new Array(WAVE_BARS).fill(0));
+  const phaseRef = useRef(0);
+
+  useEffect(() => {
+    let raf;
+    let last = Date.now();
+    const loop = () => {
+      const now = Date.now();
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      phaseRef.current += dt * (running ? 2.4 : 1.0);
+      const t = phaseRef.current;
+      const target = targetRef?.current;
+      const smooth = smoothRef.current;
+      let changed = false;
+      const next = new Array(WAVE_BARS);
+      const center = (WAVE_BARS - 1) / 2;
+
+      for (let i = 0; i < WAVE_BARS; i++) {
+        const dist = Math.abs(i - center) / center;
+        const env = Math.max(0.18, 1 - Math.pow(dist, 1.55));
+        let goal = 0;
+        if (running) {
+          goal = target ? target[i] || 0 : 0;
+        } else if (!paused) {
+          // Subtle calm breathing ripple when ready
+          goal =
+            (0.06 +
+              0.12 *
+                Math.abs(
+                  Math.sin(t + i * 0.34) * Math.cos(t * 0.55 - i * 0.12),
+                )) *
+            env;
+        } else {
+          goal = 0.04 * env;
+        }
+        const cur = smooth[i];
+        // Fast attack on syllables, silky liquid decay on silence
+        const rate = goal > cur ? 0.38 : running ? 0.14 : 0.12;
+        const val = cur + (goal - cur) * rate;
+        smooth[i] = val;
+        if (Math.abs(val - cur) > 0.002) changed = true;
+        next[i] = val;
+      }
+      // Decay target gently so missed buffers still glide smoothly to zero
+      if (running && target) {
+        for (let i = 0; i < WAVE_BARS; i++) target[i] *= 0.92;
+      }
+      if (changed) setLevels(next);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [running, paused, targetRef]);
+
+  const center = (WAVE_BARS - 1) / 2;
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 3.5,
+        height: 58,
+        paddingHorizontal: 4,
+      }}
+    >
+      {levels.map((lv, i) => {
+        const dist = Math.abs(i - center) / center;
+        const height = 4 + Math.min(1, lv) * 50;
+        const color = running
+          ? dist < 0.35
+            ? "#FF453A"
+            : dist < 0.7
+              ? "#FF6961"
+              : "#FF9F9A"
+          : paused
+            ? "rgba(255, 255, 255, 0.24)"
+            : `rgba(100, 210, 255, ${0.35 + (1 - dist) * 0.5})`;
+        return (
+          <View
+            key={i}
+            style={{
+              width: 2.5,
+              borderRadius: 99,
+              height,
+              backgroundColor: color,
+              opacity: running ? 0.55 + Math.min(0.45, lv * 0.7) : 1,
+            }}
+          />
+        );
+      })}
+    </View>
+  );
+}
+
 function Parts({ parts }) {
   const [i, select] = useState(0);
+  const current = parts[i];
+  const multi = parts.length > 1;
   return (
-    <View style={card}>
-      <View style={row}>
-        <Action variant="outline" disabled={!i} onPress={() => select(i - 1)}>
-          Sebelumnya
-        </Action>
-        <Note>
-          {i + 1} / {parts.length}
-        </Note>
-        <Action
-          variant="outline"
-          disabled={i >= parts.length - 1}
-          onPress={() => select(i + 1)}
-        >
-          Berikutnya
-        </Action>
+    <View style={{ ...card, padding: 16, gap: 12 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+          <IconWell icon={FileAudio} size={34} iconSize={16} />
+          <View style={{ flex: 1 }}>
+            <Text
+              style={{
+                fontSize: 15,
+                fontWeight: "600",
+                color: theme.ink,
+                letterSpacing: -0.2,
+              }}
+            >
+              {multi ? `Bagian ${i + 1} dari ${parts.length}` : "Rekaman audio"}
+            </Text>
+            <Text
+              style={{
+                fontSize: 12,
+                color: theme.muted,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {time(Math.max(1, Math.round((current.durationMs || 0) / 1000)))}
+            </Text>
+          </View>
+        </View>
+        {multi && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Pressable
+              accessibilityLabel="Sebelumnya"
+              disabled={!i}
+              onPress={() => select(i - 1)}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 99,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: theme.accentSoft,
+                opacity: i ? 1 : 0.35,
+              }}
+            >
+              <ChevronLeft size={16} color={theme.accent} strokeWidth={2.4} />
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Berikutnya"
+              disabled={i >= parts.length - 1}
+              onPress={() => select(i + 1)}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 99,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: theme.accentSoft,
+                opacity: i < parts.length - 1 ? 1 : 0.35,
+              }}
+            >
+              <ChevronRight size={16} color={theme.accent} strokeWidth={2.4} />
+            </Pressable>
+          </View>
+        )}
       </View>
-      <Player key={parts[i].key} source={parts[i].key} part />
+
+      <Player key={current.key} source={current.key} part embedded />
+
       {Platform.OS === "web" && (
-        <View style={row}>
-          <Action
-            variant="outline"
-            onPress={async () => {
-              const url = await partURL(parts[i].key);
-              try {
-                download(
-                  await (await fetch(url)).blob(),
-                  parts[i].key + ".wav",
-                );
-              } finally {
-                audio.release(url);
-              }
+        <Pressable
+          onPress={async () => {
+            const url = await partURL(current.key);
+            try {
+              download(await (await fetch(url)).blob(), current.key + ".wav");
+            } finally {
+              audio.release(url);
+            }
+          }}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+            paddingVertical: 8,
+            borderRadius: 999,
+            backgroundColor: "rgba(0, 113, 227, 0.07)",
+          }}
+        >
+          <Download size={14} color={theme.accent} strokeWidth={2.2} />
+          <Text
+            style={{
+              fontSize: 13,
+              fontWeight: "600",
+              color: theme.accent,
             }}
           >
             Unduh bagian ini
-          </Action>
-        </View>
+          </Text>
+        </Pressable>
       )}
     </View>
   );
 }
-function Player({ source, part }) {
+
+function Player({ source, part, embedded }) {
   const player = useAudioPlayer(null),
     status = useAudioPlayerStatus(player);
   const [error, fail] = useState(false);
@@ -382,22 +622,108 @@ function Player({ source, part }) {
       if (url) audio.release(url);
     };
   }, [source]);
-  return error ? (
-    <View style={card}>
+  const pos = Math.max(0, status.currentTime || 0);
+  const dur = Math.max(0, status.duration || 0);
+  const pct = dur > 0 ? Math.min(100, (pos / dur) * 100) : 0;
+
+  if (error) {
+    return embedded ? (
       <Note>Audio tidak tersedia</Note>
-    </View>
-  ) : (
-    <View style={{ ...card, padding: 14 }}>
-      <View style={row}>
-        <Action
-          icon={status.playing ? Pause : Play}
-          onPress={() => (status.playing ? player.pause() : player.play())}
-        >
-          {status.playing ? "Jeda" : "Putar audio"}
-        </Action>
+    ) : (
+      <View style={card}>
+        <Note>Audio tidak tersedia</Note>
       </View>
+    );
+  }
+
+  const body = (
+    <View style={{ gap: 10 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => (status.playing ? player.pause() : player.play())}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            flex: 1,
+            height: 46,
+            borderRadius: 999,
+            backgroundColor: theme.accent,
+            ...(Platform.OS === "web"
+              ? {
+                  backgroundImage:
+                    "linear-gradient(180deg, #1E90FF 0%, #0071E3 100%)",
+                  boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.30)",
+                }
+              : {}),
+          }}
+        >
+          {status.playing ? (
+            <Pause size={17} color="#FFFFFF" strokeWidth={2.4} />
+          ) : (
+            <Play size={17} color="#FFFFFF" strokeWidth={2.4} />
+          )}
+          <Text
+            style={{
+              fontSize: 15,
+              fontWeight: "600",
+              color: "#FFFFFF",
+              letterSpacing: -0.2,
+            }}
+          >
+            {status.playing ? "Jeda" : "Putar audio"}
+          </Text>
+        </Pressable>
+      </View>
+      {dur > 0 && (
+        <View style={{ gap: 4 }}>
+          <View
+            style={{
+              height: 4,
+              borderRadius: 99,
+              backgroundColor: "rgba(15, 23, 42, 0.08)",
+              overflow: "hidden",
+            }}
+          >
+            <View
+              style={{
+                width: `${pct}%`,
+                height: "100%",
+                borderRadius: 99,
+                backgroundColor: theme.accent,
+              }}
+            />
+          </View>
+          <View
+            style={{ flexDirection: "row", justifyContent: "space-between" }}
+          >
+            <Text
+              style={{
+                fontSize: 11,
+                color: theme.muted,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {time(Math.floor(pos))}
+            </Text>
+            <Text
+              style={{
+                fontSize: 11,
+                color: theme.muted,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {time(Math.floor(dur))}
+            </Text>
+          </View>
+        </View>
+      )}
     </View>
   );
+
+  return embedded ? body : <View style={{ ...card, padding: 16 }}>{body}</View>;
 }
 
 function download(content, filename) {
@@ -635,13 +961,19 @@ function Studio({ account }) {
     preview("");
     show([]);
     tick(0);
+    notice("");
   }
   const live = useRef(null),
     writer = useRef(null),
     saving = useRef(Promise.resolve()),
-    syncing = useRef(new Set());
+    syncing = useRef(new Set()),
+    waveTarget = useRef(new Array(WAVE_BARS).fill(0));
   const capture = useCapture((data, rate, channels) => {
-    if (state.current === "live") writer.current?.push(data, rate, channels);
+    if (state.current === "live") {
+      writer.current?.push(data, rate, channels);
+      const bands = analyzeAudioBands(data, rate);
+      if (bands) waveTarget.current = bands;
+    }
   });
   async function synchronize(m, token) {
     if (!token || !m.owner || syncing.current.has(m.id)) return;
@@ -718,7 +1050,9 @@ function Studio({ account }) {
           : new WebSocket(url, null, {
               headers: { Authorization: "Bearer " + key },
             }),
-      status: notice,
+      status: (text) => {
+        if (current.current === m) notice(text);
+      },
       preview,
       onMeeting: (id, sid) => {
         m.cloud = id;
@@ -920,7 +1254,7 @@ function Studio({ account }) {
         width: "100%",
         maxWidth: 480,
         alignSelf: "center",
-        backgroundColor: "transparent",
+        backgroundColor: theme.bg,
       }}
     >
       {/* Top Brand Header */}
@@ -1192,45 +1526,12 @@ function Studio({ account }) {
                 {time(seconds)}
               </Text>
 
-              {/* Precision Audio Waveform */}
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 3.5,
-                  height: 54,
-                }}
-              >
-                {Array.from({ length: 39 }, (_, i) => {
-                  const center = 19;
-                  const dist = Math.abs(i - center) / center;
-                  const envelope = Math.max(0.18, 1 - Math.pow(dist, 1.65));
-                  const wave = Math.abs(
-                    Math.sin(i * 1.45 + (running ? seconds * 1.3 : 0.4)) *
-                      Math.cos(i * 0.35),
-                  );
-                  const height =
-                    4 + wave * envelope * (running ? 46 : paused ? 14 : 22);
-                  return (
-                    <View
-                      key={i}
-                      style={{
-                        width: 2.5,
-                        borderRadius: 99,
-                        height,
-                        backgroundColor: running
-                          ? i % 2 === 0
-                            ? "#FF453A"
-                            : "#FF7B72"
-                          : paused
-                            ? "rgba(255, 255, 255, 0.25)"
-                            : `rgba(100, 210, 255, ${0.32 + envelope * 0.45})`,
-                      }}
-                    />
-                  );
-                })}
-              </View>
+              {/* Real-time Pitch & Amplitude Reactive Audio Waveform */}
+              <LiveWaveform
+                targetRef={waveTarget}
+                running={running}
+                paused={paused}
+              />
 
               <Text
                 style={{
@@ -1616,7 +1917,7 @@ function Studio({ account }) {
                 koneksi, saldo dan Google Drive.
               </Note>
             )}
-            {detail.source ? (
+            {!!detail.source && (
               <>
                 <Player source={detail.source} />
                 {Platform.OS === "web" && (
@@ -1644,13 +1945,40 @@ function Studio({ account }) {
                   </View>
                 )}
               </>
-            ) : (
+            )}
+            {!detail.source && (
               <View style={card}>
-                {transcript ? (
-                  <>
-                    <View style={{ ...row, gap: 10 }}>
-                      <Action
-                        icon={Copy}
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <IconWell icon={FileText} size={30} iconSize={15} />
+                    <Text
+                      style={{
+                        fontSize: 15,
+                        fontWeight: "600",
+                        color: theme.ink,
+                        letterSpacing: -0.2,
+                      }}
+                    >
+                      Transkrip
+                    </Text>
+                  </View>
+                  {!!transcript && (
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                    >
+                      <Pressable
                         onPress={async () => {
                           try {
                             await setStringAsync(transcript);
@@ -1659,13 +1987,29 @@ function Studio({ account }) {
                             notice("Gagal menyalin");
                           }
                         }}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 5,
+                          paddingHorizontal: 11,
+                          paddingVertical: 6,
+                          borderRadius: 999,
+                          backgroundColor: theme.accentSoft,
+                        }}
                       >
-                        Salin
-                      </Action>
+                        <Copy size={13} color={theme.accent} strokeWidth={2.3} />
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: "600",
+                            color: theme.accent,
+                          }}
+                        >
+                          Salin
+                        </Text>
+                      </Pressable>
                       {(Platform.OS !== "web" || navigator.share) && (
-                        <Action
-                          variant="outline"
-                          icon={Share2}
+                        <Pressable
                           onPress={() =>
                             Platform.OS === "web"
                               ? navigator
@@ -1673,16 +2017,30 @@ function Studio({ account }) {
                                   .catch(() => {})
                               : Share.share({ message: transcript })
                           }
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 5,
+                            paddingHorizontal: 11,
+                            paddingVertical: 6,
+                            borderRadius: 999,
+                            backgroundColor: "rgba(15, 23, 42, 0.06)",
+                          }}
                         >
-                          Bagikan
-                        </Action>
+                          <Share2 size={13} color={theme.ink} strokeWidth={2.2} />
+                          <Text
+                            style={{
+                              fontSize: 12.5,
+                              fontWeight: "600",
+                              color: theme.ink,
+                            }}
+                          >
+                            Bagikan
+                          </Text>
+                        </Pressable>
                       )}
-                    </View>
-                    {Platform.OS === "web" && (
-                      <View style={row}>
-                        <Action
-                          variant="outline"
-                          icon={Download}
+                      {Platform.OS === "web" && (
+                        <Pressable
                           onPress={() =>
                             download(
                               new Blob([transcript], {
@@ -1691,50 +2049,99 @@ function Studio({ account }) {
                               detail.title + ".txt",
                             )
                           }
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 5,
+                            paddingHorizontal: 11,
+                            paddingVertical: 6,
+                            borderRadius: 999,
+                            backgroundColor: "rgba(15, 23, 42, 0.06)",
+                          }}
                         >
-                          Unduh TXT
-                        </Action>
-                      </View>
-                    )}
-                    <View
-                      style={{
-                        height: 1,
-                        backgroundColor: theme.divider,
-                        marginVertical: 2,
-                      }}
-                    />
-                    <Lines data={detail.lines} />
-                  </>
+                          <Download size={13} color={theme.ink} strokeWidth={2.2} />
+                          <Text
+                            style={{
+                              fontSize: 12.5,
+                              fontWeight: "600",
+                              color: theme.ink,
+                            }}
+                          >
+                            Unduh TXT
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  )}
+                </View>
+
+                <View
+                  style={{
+                    height: 1,
+                    backgroundColor: theme.divider,
+                  }}
+                />
+
+                {transcript ? (
+                  <Lines data={detail.lines} />
                 ) : (
                   <Note>Tidak ada ucapan final.</Note>
                 )}
               </View>
             )}
 
-            <View style={row}>
+            <View style={{ ...row, marginTop: 2 }}>
               {confirm && (
                 <Action variant="outline" onPress={() => ask(false)}>
                   Batal
                 </Action>
               )}
-              <Action
-                variant="destructive"
-                icon={Trash2}
-                onPress={async () => {
-                  if (!confirm) return ask(true);
-                  try {
-                    if (detail.source) await audio.remove(detail.source);
-                    for (const part of detail.parts || [])
-                      await removePart(part.key);
-                    persist(items.filter((i) => i.id !== detail.id));
-                    go(1);
-                  } catch {
-                    notice("Gagal menghapus audio");
-                  }
-                }}
-              >
-                {confirm ? "Ya, hapus" : "Hapus rapat"}
-              </Action>
+              {confirm ? (
+                <Action
+                  variant="destructive"
+                  icon={Trash2}
+                  onPress={async () => {
+                    try {
+                      if (detail.source) await audio.remove(detail.source);
+                      for (const part of detail.parts || [])
+                        await removePart(part.key);
+                      persist(items.filter((i) => i.id !== detail.id));
+                      go(1);
+                    } catch {
+                      notice("Gagal menghapus audio");
+                    }
+                  }}
+                >
+                  Ya, hapus
+                </Action>
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => ask(true)}
+                  style={{
+                    flex: 1,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 8,
+                    height: 48,
+                    borderRadius: 999,
+                    backgroundColor: theme.liveSoft,
+                  }}
+                >
+                  <Trash2 size={16} color={theme.live} strokeWidth={2.2} />
+                  <Text
+                    style={{
+                      fontSize: 14.5,
+                      fontWeight: "600",
+                      color: theme.live,
+                      letterSpacing: -0.1,
+                    }}
+                  >
+                    Hapus rapat
+                  </Text>
+                </Pressable>
+              )}
             </View>
           </>
         ) : (
