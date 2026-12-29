@@ -408,8 +408,128 @@ function download(content, filename) {
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 }
 
-function Studio() {
+function App() {
   const account = useAccount();
+  if (account.signed && account.token) return <Studio account={account} />;
+  const pending = !!account.code;
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: "#F5F9FF" }}>
+      <ScrollView
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: "center",
+          padding: 28,
+        }}
+      >
+        <View
+          style={{
+            width: "100%",
+            maxWidth: 380,
+            alignSelf: "center",
+            alignItems: "center",
+          }}
+        >
+          <View
+            style={{
+              width: 88,
+              height: 88,
+              borderRadius: 25,
+              overflow: "hidden",
+              backgroundColor: "white",
+            }}
+          >
+            <Image
+              source={require("./icon.png")}
+              style={{ width: 88, height: 88, transform: [{ scale: 1.24 }] }}
+            />
+          </View>
+          <Text
+            style={{
+              fontSize: 32,
+              lineHeight: 40,
+              fontWeight: "700",
+              letterSpacing: -1,
+              color: theme.ink,
+              marginTop: 22,
+              textAlign: "center",
+            }}
+          >
+            {pending ? "Konfirmasi di browser" : "Masuk ke Titen"}
+          </Text>
+          <Text
+            style={{
+              fontSize: 16,
+              lineHeight: 24,
+              color: "#495973",
+              marginTop: 10,
+              marginBottom: 26,
+              textAlign: "center",
+              maxWidth: 310,
+            }}
+          >
+            {pending
+              ? "Cocokkan kode ini, setujui akses, lalu kembali ke Titen."
+              : "Masuk dengan akun Titen untuk merekam rapat dan membaca transkrip."}
+          </Text>
+          {!!account.warning && (
+            <Text
+              style={{
+                textAlign: "center",
+                color: "#AC361F",
+                marginBottom: 18,
+              }}
+            >
+              {account.warning}
+            </Text>
+          )}
+          {pending && (
+            <Text
+              selectable
+              style={{
+                fontSize: 24,
+                lineHeight: 34,
+                letterSpacing: 3,
+                fontWeight: "700",
+                marginBottom: 24,
+                color: theme.ink,
+              }}
+            >
+              {account.code}
+            </Text>
+          )}
+          {pending || !account.waiting ? (
+            <View style={{ ...row, width: "100%" }}>
+              <Action
+                icon={Globe}
+                onPress={
+                  pending
+                    ? () => Linking.openURL(account.verifyUrl)
+                    : account.login
+                }
+              >
+                {pending ? "Buka kembali browser" : "Masuk lewat browser"}
+              </Action>
+            </View>
+          ) : (
+            <Note>{account.label}</Note>
+          )}
+          {pending && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={account.cancel}
+              style={{ padding: 16 }}
+            >
+              <Text style={{ fontWeight: "600", color: theme.accent }}>
+                Batal
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+function Studio({ account }) {
   const [tab, nav] = useState(0),
     [title, name] = useState(""),
     [items, list] = useState([]),
@@ -848,7 +968,7 @@ function Studio() {
         </Text>
         <Pressable
           disabled={active || account.waiting}
-          onPress={account.signed ? account.refresh : account.login}
+          onPress={account.refresh}
           style={{
             flexDirection: "row",
             alignItems: "center",
@@ -947,20 +1067,6 @@ function Studio() {
           {detail?.title || ["Studio rapat", "Riwayat", "Pengaturan"][tab]}
         </Text>
 
-        {account.code && (
-          <View style={card}>
-            <Text>Setujui kode di browser: {account.code}</Text>
-            <View style={row}>
-              <Action onPress={() => Linking.openURL(account.verifyUrl)}>
-                Buka browser
-              </Action>
-              <Action variant="outline" onPress={account.cancel}>
-                Batal
-              </Action>
-            </View>
-          </View>
-        )}
-        {!!account.warning && <Note>{account.warning}</Note>}
         {account.low && (
           <Pressable
             onPress={() =>
@@ -1148,11 +1254,9 @@ function Studio() {
                         : "Menyelesaikan…"
                       : account.waiting
                         ? "Memeriksa akun…"
-                        : !account.signed
-                          ? "Belum masuk"
-                          : account.low
-                            ? "Saldo tidak cukup"
-                            : "Siap merekam"}
+                        : account.low
+                          ? "Saldo tidak cukup"
+                          : "Siap merekam"}
               </Text>
             </View>
 
@@ -1160,19 +1264,11 @@ function Studio() {
             <View style={{ ...row, gap: 12 }}>
               {!active ? (
                 <Action
-                  disabled={
-                    !ready ||
-                    account.waiting ||
-                    (account.signed && !account.canRecord)
-                  }
-                  icon={account.signed ? Mic : Globe}
-                  onPress={account.signed ? start : account.login}
+                  disabled={!ready || account.waiting || !account.canRecord}
+                  icon={Mic}
+                  onPress={start}
                 >
-                  {account.waiting
-                    ? account.label
-                    : account.signed
-                      ? "Mulai merekam"
-                      : "Masuk untuk merekam"}
+                  Mulai merekam
                 </Action>
               ) : (
                 <>
@@ -1397,30 +1493,19 @@ function Studio() {
 
             <SectionLabel>Akun Titen</SectionLabel>
             <View style={row}>
-              {account.signed ? (
-                <>
-                  <Action
-                    disabled={active || account.waiting}
-                    onPress={account.refresh}
-                  >
-                    Perbarui saldo
-                  </Action>
-                  <Action
-                    disabled={active || account.waiting}
-                    variant="outline"
-                    onPress={account.logout}
-                  >
-                    Keluar
-                  </Action>
-                </>
-              ) : (
-                <Action
-                  disabled={active || account.waiting}
-                  onPress={account.login}
-                >
-                  Masuk lewat browser
-                </Action>
-              )}
+              <Action
+                disabled={active || account.waiting}
+                onPress={account.refresh}
+              >
+                Perbarui saldo
+              </Action>
+              <Action
+                disabled={active || account.waiting}
+                variant="outline"
+                onPress={account.logout}
+              >
+                Keluar
+              </Action>
             </View>
             <View style={groupCard}>
               <Pressable
@@ -1896,6 +1981,6 @@ function Lines({ data }) {
 registerRootComponent(() => (
   <SafeAreaProvider>
     <StatusBar barStyle="dark-content" />
-    <Studio />
+    <App />
   </SafeAreaProvider>
 ));

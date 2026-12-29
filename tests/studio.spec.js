@@ -104,6 +104,7 @@ test("speech events produce searchable, exportable final segments", async ({
   expect(body).toMatch(/Selamat pagi\n.*Agenda kedua/);
 });
 test("microphone sample is temporary", async ({ page: p }) => {
+  await signed(p);
   await p.goto("/");
   await p.getByText("Pengaturan").click();
   await p.getByText("Tes mikrofon", { exact: true }).click();
@@ -140,7 +141,11 @@ test("guest, approval, low credit, interrupted probe, rejected token", async ({
   );
   await p.goto("/");
   const click = (t) => p.getByText(t, { exact: true }).first().click();
-  await click("Masuk untuk merekam");
+  await expect(p.getByText("Masuk ke Titen")).toBeVisible();
+  await expect(p.getByText(/Studio rapat|Riwayat|Pengaturan/)).toHaveCount(0);
+  await click("Masuk lewat browser");
+  await expect(p.getByText("TEST")).toBeVisible();
+  await expect(p.getByText(/Studio rapat|Riwayat|Pengaturan/)).toHaveCount(0);
   const start = p.getByRole("button", { name: "Mulai merekam" });
   await expect(start).toBeDisabled();
   minutesLeft = 10;
@@ -152,7 +157,7 @@ test("guest, approval, low credit, interrupted probe, rejected token", async ({
   await expect(start).toBeEnabled();
   status = 401;
   await click("Server bermasalah");
-  await expect(p.getByText("Masuk untuk merekam")).toBeVisible();
+  await expect(p.getByText("Masuk lewat browser")).toBeVisible();
   expect(
     await p.evaluate(() => sessionStorage.getItem("titen.device.v1")),
   ).toBeNull();
@@ -237,6 +242,7 @@ test("offline capture retries the same WAV only under the original device token"
 test("settings keep the selected language legible and the dock outside scrolling content", async ({
   page: p,
 }) => {
+  await signed(p);
   await p.goto("/");
   const settings = p.getByText("Pengaturan", { exact: true });
   await settings.click();
