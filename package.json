@@ -57,6 +57,7 @@
     "tailwindcss": "^3.4.17"
   },
   "devDependencies": {
+    "@babel/plugin-transform-react-jsx": "^7.29.17",
     "@playwright/test": "^1.66.1",
     "@react-native/metro-config": "0.88.2",
     "@types/react": "^19.3.0",
