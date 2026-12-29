@@ -26,9 +26,20 @@ Hasil web ada di dist. Metro meneruskan API Titen saat pengembangan. Untuk hosti
 
 Tes Node menggunakan jam sintetis. Playwright memakai mikrofon sintetis serta respons Titen dan Soniox tiruan. Tes tidak menggunakan saldo atau mengukur akurasi pengenalan suara.
 
+## Pasang APK di ponsel Android ARM64
+
+1. Masuk ke GitHub dan buka [Android APK](https://github.com/nggalek-co/titen-android/actions/workflows/android-apk.yml).
+2. Pilih build main yang berhasil. Unduh Titen-…-arm64 di bagian Artifacts lalu ekstrak ZIP.
+3. Buka berkas APK di ponsel dan pilih Instal. Jika diminta, izinkan pemasangan dari aplikasi pembuka APK. Izin tersebut bisa dimatikan kembali setelah instalasi.
+4. Buka Titen, pilih Masuk lewat browser, cocokkan kode perangkat dan setujui. Kembali ke Titen untuk membuka studio.
+
+APK dapat berjalan tanpa Expo Go atau Metro. Untuk pembaruan, gunakan APK dari build yang lebih baru dengan kunci yang sama. Jika Android menolak pembaruan karena tanda tangan berbeda dari build debug lama, simpan rekaman dan transkrip penting sebelum mencopot aplikasi lama. Mencopot aplikasi menghapus data lokal.
+
+Workflow berjalan saat kode masuk ke main atau saat memilih Run workflow pada main. Artefak disimpan selama 30 hari. Nomor build menentukan versionCode. Signing menggunakan GitHub Actions Secrets TITEN_KEYSTORE_BASE64 dan TITEN_KEYSTORE_PASSWORD. Pertahankan kunci yang sama untuk pembaruan.
+
 ## Android dan TinyDroid
 
-Gunakan JDK 17, Android SDK 36, ANDROID_HOME dan adb. Jalankan `pnpm dev:android` untuk memilih perangkat dan memasang development build dengan expo-dev-client. Setelah terpasang, gunakan `pnpm dev:metro` untuk menjalankan Metro tanpa kompilasi ulang. Ulangi build saat modul native berubah.
+Gunakan JDK 21, Android SDK 37.0, ANDROID_HOME dan adb. Jalankan `pnpm dev:android` untuk memilih perangkat dan memasang development build dengan expo-dev-client. Setelah terpasang, gunakan `pnpm dev:metro` untuk menjalankan Metro tanpa kompilasi ulang. Ulangi build saat modul native berubah.
 
 Jalankan [TinyDroid](https://github.com/zhinea/tinydroid) di Linux x86-64 dengan perintah berikut. Di Mac Apple Silicon gunakan mesin Linux amd64 seperti OrbStack. Jika /dev memakai tmpfs, ikuti petunjuk TinyDroid untuk memasang /dev/full asli dari devtmpfs host agar kunci satu perangkat berfungsi. Periksa ketentuan lisensi TinyDroid untuk penggunaan bisnis.
 
