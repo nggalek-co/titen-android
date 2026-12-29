@@ -35,7 +35,7 @@ jobs:
       - name: Prepare Expo and Android SDK
         run: |
           pnpm install --frozen-lockfile
-          node --test checks/live.test.mjs
+          node --experimental-strip-types --test checks/live.test.ts
           sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
           node -e 'const app=require("./app.json"); app.expo.android.versionCode=Number(process.env.GITHUB_RUN_NUMBER)+1; require("fs").writeFileSync("app.json",JSON.stringify(app))'
           pnpm exec expo prebuild --platform android --no-install
