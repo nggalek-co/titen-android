@@ -3,6 +3,7 @@ import { registerRootComponent } from "expo";
 import React, { useEffect, useRef, useState } from "react";
 import {
   View,
+  StatusBar,
   ScrollView,
   TextInput,
   Pressable,
@@ -507,6 +508,7 @@ function Studio() {
               <Text
                 style={{
                   fontSize: 46,
+                  lineHeight: 58,
                   fontWeight: "600",
                   fontVariant: ["tabular-nums"],
                   color: "white",
@@ -864,6 +866,7 @@ function Lines({ data }) {
 }
 registerRootComponent(() => (
   <SafeAreaProvider>
+    <StatusBar barStyle="dark-content" />
     <Studio />
   </SafeAreaProvider>
 ));
