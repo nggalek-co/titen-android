@@ -1,28 +1,34 @@
 # Titen Mobile
 
-Studio rapat lokal untuk Android ARM64 dan web seluler. Satu aplikasi Expo SDK 54 memakai NativeWind dan [React Native Reusables](https://reactnativereusables.com/). Button dan Text diambil dari [registry NativeWind](https://github.com/founded-labs/react-native-reusables/tree/7df9e76c65c6f866a0865aa2697635c162d3484f/packages/registry/src/nativewind/components/ui) dengan penyesuaian impor lokal. Lisensi tersedia di ui/LICENSE.
+Studio rapat lokal untuk Android ARM64 dan web seluler. Satu aplikasi Expo SDK 58 memakai NativeWind dan [React Native Reusables](https://reactnativereusables.com/). Button dan Text diambil dari [registry NativeWind](https://github.com/founded-labs/react-native-reusables/tree/7df9e76c65c6f866a0865aa2697635c162d3484f/packages/registry/src/nativewind/components/ui) dengan penyesuaian impor lokal. Lisensi tersedia di ui/LICENSE.
+
+## Expo Go
+
+Gunakan Expo Go SDK 58 dan jalankan `pnpm go`. Ponsel dan komputer harus dapat saling terhubung melalui jaringan lokal. Gunakan `pnpm dev` untuk membuka web sekaligus menyediakan QR Expo Go. Aplikasi menggunakan expo-audio untuk menangkap PCM dan expo-secure-store untuk token perangkat Android. Build native SDK 54 perlu dibuat ulang untuk SDK 58.
 
 ## Web
 
-Gunakan Node 22 atau 24 dan npm. Jalankan dari direktori ini.
+Gunakan Node 24 dan pnpm 12.29.0. Jalankan dari direktori ini.
 
 ```sh
-npm ci
-npm run web
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
 Gunakan localhost atau HTTPS untuk akses mikrofon. Untuk membuat web statis dan menguji hasilnya dengan Chrome lokal serta Python 3, jalankan berikut.
 
 ```sh
-npm run build
-npm test
+pnpm build
+pnpm test
 ```
 
-Hasil web ada di dist. Playwright menggunakan mikrofon sintetis dan peristiwa pengenalan suara tiruan. Tes ini tidak mengukur akurasi pengenalan suara.
+Hasil web ada di dist. Metro meneruskan API Titen saat pengembangan. Untuk hosting statis, arahkan rute /api yang tercantum di metro.config.js ke https://titen.nggalek.co melalui reverse proxy HTTPS pada origin yang sama. Pertahankan header otorisasi dan jangan simpan token atau URL bertanda tangan di log.
+
+Tes Node menggunakan jam sintetis. Playwright memakai mikrofon sintetis serta respons Titen dan Soniox tiruan. Tes tidak menggunakan saldo atau mengukur akurasi pengenalan suara.
 
 ## Android dan TinyDroid
 
-Gunakan JDK 17, Android SDK 36, ANDROID_HOME dan adb. Modul pengenalan suara membutuhkan build native. Untuk pengembangan dengan Metro gunakan npm run android.
+Gunakan JDK 17, Android SDK 36, ANDROID_HOME dan adb. Jalankan `pnpm dev:android` untuk memilih perangkat dan memasang development build dengan expo-dev-client. Setelah terpasang, gunakan `pnpm dev:metro` untuk menjalankan Metro tanpa kompilasi ulang. Ulangi build saat modul native berubah.
 
 Jalankan [TinyDroid](https://github.com/zhinea/tinydroid) di Linux x86-64 dengan perintah berikut. Di Mac Apple Silicon gunakan mesin Linux amd64 seperti OrbStack. Jika /dev memakai tmpfs, ikuti petunjuk TinyDroid untuk memasang /dev/full asli dari devtmpfs host agar kunci satu perangkat berfungsi. Periksa ketentuan lisensi TinyDroid untuk penggunaan bisnis.
 
@@ -34,7 +40,7 @@ Buka http://localhost:8080 lalu jalankan dari proyek di terminal lain.
 
 ```sh
 adb devices
-ANDROID_SERIAL=emulator-5554 npm run tinydroid
+ANDROID_SERIAL=emulator-5554 pnpm tinydroid
 ```
 
 Pilih serial TinyDroid sesuai keluaran adb devices. Skrip memeriksa model perangkat sebelum memasang APK lokal. Build release memakai kunci debug bawaan Expo untuk pengujian lokal. Jangan distribusikan sebagai APK produksi.
@@ -42,8 +48,9 @@ Pilih serial TinyDroid sesuai keluaran adb devices. Skrip memeriksa model perang
 ## Alur dan batasan
 
 - Di Pengaturan, tes mikrofon dan putar sampel. Sampel sementara tidak masuk riwayat.
-- Pilih bahasa Indonesia atau Inggris. Isi judul, mulai, jeda, lanjutkan, lalu selesaikan rapat. Layanan pengenalan suara Android atau browser dapat mengirim audio ke penyedia layanan. Ketersediaan bergantung pada perangkat. Saat layanan berhenti, lanjutkan secara manual.
-- Mode transkrip menyimpan teks final beserta waktu. Mode audio menyimpan berkas mikrofon setelah rapat selesai. Biarkan aplikasi terbuka. Grafik gelombang bersifat dekoratif.
-- Riwayat mendukung pencarian judul dan teks, salin, berbagi jika tersedia, pemutaran audio dan penghapusan. Web juga menyediakan unduhan TXT atau audio.
-- Riwayat berada di AsyncStorage dan audio berada di folder dokumen aplikasi atau IndexedDB. Menghapus data situs atau aplikasi dapat menghilangkan riwayat.
-- Akun dan tagihan dibuka di Titen Web. Belum ada autentikasi perangkat, sinkronisasi, Soniox, identifikasi pembicara, pemulihan unggahan atau perekaman audio sistem.
+- Masuk lewat browser, setujui kode perangkat lalu kembali ke Titen. Token web berada di sessionStorage tab ini. Logout mencabut sesi perangkat dan menghapus token setempat.
+- Mulai dan lanjutkan membutuhkan akun, mikrofon dan saldo minimal 10 menit. Token tersimpan memungkinkan rekaman lokal ketika server tidak terjangkau. Respons 401 atau 403 saat memeriksa saldo meminta login ulang.
+- Mode transkripsi mengirim audio ke Soniox dan teks final ke Titen. Preferensi bahasa dari akun berlaku lebih dulu. Mode audio saja menyimpan WAV di perangkat.
+- Sesi baru memakai ID rapat yang sama dan batas waktu dari server. Jika koneksi Soniox v6 terputus, Titen mencoba melanjutkan selama 10 detik. Jika gagal, audio yang belum dikonfirmasi masuk antrean pemulihan. Backend memerlukan koneksi Google Drive untuk unggahan audio. Pemulihan membutuhkan token perangkat asal.
+- Biarkan aplikasi terbuka di depan. Layar terkunci, penghentian proses dan panggilan telepon bisa memutus mikrofon. Setiap menit yang selesai atau dijeda disimpan sebagai WAV mono 16 kHz, sekitar 576 MB untuk lima jam. Bagian yang belum selesai bisa hilang jika aplikasi ditutup paksa. Sediakan ruang penyimpanan yang cukup.
+- Riwayat di perangkat tetap tersedia setelah logout. Menghapus rapat lokal juga menghapus bagian yang belum tersinkron. Rekaman audio sistem belum didukung.

@@ -1,0 +1,5 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": { "allowJs": true },
+  "include": ["ui/**/*.tsx", "nativewind-env.d.ts"]
+}

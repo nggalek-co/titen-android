@@ -1,8 +1,17 @@
 const { test, expect } = require("@playwright/test");
+async function signed(p) {
+  await p.addInitScript(() =>
+    sessionStorage.setItem("titen.device.v1", "mock"),
+  );
+  await p.route("**/api/heartbeat", (r) =>
+    r.fulfill({ json: { minutesLeft: 10, ok: true } }),
+  );
+}
 test("audio survives reload and can be played and deleted", async ({
   page: p,
 }) => {
   const click = (t) => p.getByText(t, { exact: true }).first().click();
+  await signed(p);
   await p.goto("/");
   await click("Pengaturan");
   await p.getByRole("switch").click();
@@ -27,30 +36,50 @@ test("audio survives reload and can be played and deleted", async ({
 test("speech events produce searchable, exportable final segments", async ({
   page: p,
 }) => {
+  await signed(p);
+  await p.route("**/api/transcription-sessions", (r) =>
+    r.fulfill({
+      json: {
+        meetingId: "meeting",
+        sessionId: "session",
+        reservationId: "reserve",
+        temporaryApiKey: "test",
+        wsUrl: "wss://stt-rt.soniox.com/transcribe-websocket",
+        model: "stt-rt-v6",
+        expiresAt: new Date(Date.now() + 60000).toISOString(),
+        maxSessionDurationSeconds: 18000,
+      },
+    }),
+  );
+  await p.route("**/api/transcription-sessions/session/end", (r) =>
+    r.fulfill({ json: {} }),
+  );
   await p.addInitScript(() => {
-    window.webkitSpeechRecognition = class extends EventTarget {
-      start() {
+    window.WebSocket = class {
+      constructor() {
         window.rec = this;
+        setTimeout(() => this.onopen(), 0);
       }
-      stop() {
-        this.dispatchEvent(new Event("end"));
+      close() {}
+      send(data) {
+        if (data === "")
+          this.onmessage({ data: JSON.stringify({ finished: true }) });
       }
     };
   });
   const click = (t) => p.getByText(t, { exact: true }).first().click();
-  const say = (text) =>
-    p.evaluate(
-      (transcript) =>
-        window.rec.dispatchEvent(
-          Object.assign(new Event("result"), {
-            resultIndex: 0,
-            results: [
-              Object.assign([{ transcript, confidence: 1 }], { isFinal: true }),
-            ],
+  const say = async (text) => {
+    await p.waitForFunction(() => !!window.rec);
+    await p.evaluate(
+      (text) =>
+        window.rec.onmessage({
+          data: JSON.stringify({
+            tokens: [{ text, is_final: true, start_ms: 0, end_ms: 100 }],
           }),
-        ),
+        }),
       text,
     );
+  };
   await p.goto("/");
   await p.getByPlaceholder("Judul rapat").fill("Tim");
   await click("Mulai merekam");
@@ -83,4 +112,157 @@ test("microphone sample is temporary", async ({ page: p }) => {
   await p.getByText("Jeda", { exact: true }).waitFor();
   await p.getByText("Riwayat", { exact: true }).click();
   await expect(p.getByText("Belum ada rapat tersimpan.")).toBeVisible();
+});
+test("guest, approval, low credit, interrupted probe, rejected token", async ({
+  page: p,
+}) => {
+  let status = 200,
+    minutesLeft = 9;
+  await p.route("**/api/device/codes", (r) =>
+    r.fulfill({
+      json: {
+        code: "TEST",
+        verifyUrl: "https://titen.nggalek.co/device?code=TEST",
+        expiresInSeconds: 30,
+      },
+    }),
+  );
+  await p
+    .context()
+    .route("https://titen.nggalek.co/device**", (r) =>
+      r.fulfill({ body: "test" }),
+    );
+  await p.route("**/api/device/token", (r) =>
+    r.fulfill({ json: { token: "test" } }),
+  );
+  await p.route("**/api/heartbeat", (r) =>
+    r.fulfill({ status, json: { minutesLeft } }),
+  );
+  await p.goto("/");
+  const click = (t) => p.getByText(t, { exact: true }).first().click();
+  await click("Masuk untuk merekam");
+  const start = p.getByRole("button", { name: "Mulai merekam" });
+  await expect(start).toBeDisabled();
+  minutesLeft = 10;
+  await click("9 menit");
+  await expect(start).toBeEnabled();
+  status = 503;
+  await click("10 menit");
+  await expect(p.getByText("Server bermasalah", { exact: true })).toBeVisible();
+  await expect(start).toBeEnabled();
+  status = 401;
+  await click("Server bermasalah");
+  await expect(p.getByText("Masuk untuk merekam")).toBeVisible();
+  expect(
+    await p.evaluate(() => sessionStorage.getItem("titen.device.v1")),
+  ).toBeNull();
+});
+test("offline capture retries the same WAV only under the original device token", async ({
+  page: p,
+}) => {
+  let online = false,
+    registered = 0,
+    puts = 0,
+    finished = 0,
+    part;
+  await p.addInitScript(() => {
+    if (!sessionStorage.getItem("titen.device.v1"))
+      sessionStorage.setItem("titen.device.v1", "original");
+  });
+  await p.route("**/api/**", async (r) => {
+    const req = r.request(),
+      u = new URL(req.url()),
+      path = u.pathname;
+    if (path === "/api/heartbeat")
+      return r.fulfill({ json: { minutesLeft: 20 } });
+    if (!online) return r.abort();
+    if (path === "/api/meetings" && req.method() === "POST") {
+      registered++;
+      return r.fulfill({ json: { meetingId: req.postDataJSON().meetingId } });
+    }
+    if (path === "/api/audio-chunks") {
+      part = req.postDataJSON();
+      return r.fulfill({
+        json: {
+          chunkId: "part",
+          uploadUrl: "https://titen.nggalek.co/api/audio/object?key=fake",
+        },
+      });
+    }
+    if (path === "/api/audio/object") {
+      puts++;
+      expect(req.postDataBuffer().subarray(0, 4).toString()).toBe("RIFF");
+      expect(req.headers().authorization).toBeUndefined();
+      return r.fulfill({ body: "" });
+    }
+    if (path === "/api/meetings" && req.method() === "GET") {
+      finished++;
+      return r.fulfill({
+        json: {
+          completedRanges: [{ startMs: 0, endMs: part.durationMs }],
+          pending: 0,
+          failed: 0,
+          segments: [{ startMs: 0, text: "Transkrip pulih" }],
+        },
+      });
+    }
+    return r.fulfill({ json: {} });
+  });
+  await p.goto("/");
+  await p.getByText("Mulai merekam").click();
+  await p.getByText("00:00:01").waitFor();
+  await p.getByText("Selesai", { exact: true }).click();
+  await p.getByText("Putar audio").waitFor();
+  await p.waitForFunction(
+    () =>
+      localStorage.getItem("meetings") &&
+      JSON.parse(localStorage.getItem("meetings")).keys.some((k) =>
+        localStorage.getItem(k)?.includes('"stopped":true'),
+      ),
+  );
+  online = true;
+  await p.evaluate(() => sessionStorage.setItem("titen.device.v1", "other"));
+  await p.reload();
+  await p.getByText("20 menit").waitFor();
+  expect(registered).toBe(0);
+  await p.evaluate(() => sessionStorage.setItem("titen.device.v1", "original"));
+  await p.reload();
+  await expect.poll(() => finished).toBe(1);
+  expect(registered).toBe(1);
+  expect(puts).toBe(1);
+  await p.getByText("Riwayat", { exact: true }).click();
+  await p.getByPlaceholder("Cari rapat dan transkrip").fill("pulih");
+  await expect(p.getByText("1 segmen")).toBeVisible();
+});
+test("settings keep the selected language legible and the dock outside scrolling content", async ({
+  page: p,
+}) => {
+  await p.goto("/");
+  const settings = p.getByText("Pengaturan", { exact: true });
+  await settings.click();
+  const english = p.getByRole("tab", { name: "English" });
+  await english.click();
+  await expect(english).toHaveAttribute("aria-selected", "true");
+  await expect(english).toHaveCSS("background-color", "rgb(0, 103, 207)");
+  const dock = settings.last();
+  const first = await dock.boundingBox();
+  const note = p.getByText(/Rekaman audio saja tetap/);
+  await note.scrollIntoViewIfNeeded();
+  const last = await note.boundingBox();
+  expect((await dock.boundingBox()).y).toBe(first.y);
+  expect(last.y + last.height).toBeLessThan(first.y - 20);
+});
+test("session admission denied after a successful check never starts recording", async ({
+  page: p,
+}) => {
+  await signed(p);
+  await p.route("**/api/transcription-sessions", (r) =>
+    r.fulfill({ status: 402, json: {} }),
+  );
+  await p.goto("/");
+  await p.getByText("Mulai merekam").click();
+  await expect(
+    p.getByText("Saldo tidak cukup untuk memulai transkripsi."),
+  ).toBeVisible();
+  await expect(p.getByText("Selesai", { exact: true })).toHaveCount(0);
 });

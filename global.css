@@ -1,3 +1,55 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: #F3F6FB;
+  background-image:
+    radial-gradient(62% 48% at 14% 8%, rgba(0, 122, 255, 0.16) 0%, rgba(0, 122, 255, 0) 68%),
+    radial-gradient(54% 44% at 88% 24%, rgba(90, 200, 250, 0.16) 0%, rgba(90, 200, 250, 0) 70%),
+    radial-gradient(58% 46% at 22% 88%, rgba(88, 86, 214, 0.10) 0%, rgba(88, 86, 214, 0) 72%),
+    radial-gradient(48% 40% at 84% 84%, rgba(0, 113, 227, 0.09) 0%, rgba(0, 113, 227, 0) 68%);
+  background-attachment: fixed;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Subtle Apple-style scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(60, 60, 67, 0.14);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(60, 60, 67, 0.26);
+}
+
+input::placeholder {
+  color: #8E8E93;
+}
+
+input:focus {
+  outline: none;
+}
+
+@keyframes titen-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.88); }
+}
+
+.titen-pulse {
+  animation: titen-pulse 1.6s ease-in-out infinite;
+}
