@@ -81,6 +81,6 @@ test("microphone sample is temporary", async ({ page: p }) => {
   await p.getByText(/Hentikan tes .*00:00:01/).click();
   await p.getByText("Putar sampel").click();
   await p.getByText("Jeda", { exact: true }).waitFor();
-  await p.getByText("Riwayat").click();
+  await p.getByText("Riwayat", { exact: true }).click();
   await expect(p.getByText("Belum ada rapat tersimpan.")).toBeVisible();
 });
